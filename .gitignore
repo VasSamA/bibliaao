@@ -10,3 +10,4 @@ coverage/
 apps/api/prisma/*.db
 .turbo/
 infra/azure/main.json
+infra/verificacao/verificar-api-erros.csv
