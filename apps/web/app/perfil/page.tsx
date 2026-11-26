@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { BotaoSair } from '../../components/BotaoSair';
 
 export const metadata = { title: 'O Meu Perfil — Biblia.ao' };
 
@@ -32,6 +33,9 @@ export default function PerfilPage() {
             </div>
           ),
         )}
+      </div>
+      <div className="mt-8">
+        <BotaoSair />
       </div>
     </div>
   );

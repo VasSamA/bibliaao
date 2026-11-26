@@ -16,7 +16,8 @@
     "prisma:seed": "npm run prisma:seed --workspace=apps/api",
     "bible:import": "npm run bible:import --workspace=apps/api",
     "docker:up": "docker compose -f infra/docker-compose.yml up -d",
-    "docker:down": "docker compose -f infra/docker-compose.yml down"
+    "docker:down": "docker compose -f infra/docker-compose.yml down",
+    "admin:garantir": "npm run admin:garantir --workspace=apps/api --"
   },
   "engines": {
     "node": ">=20.0.0"

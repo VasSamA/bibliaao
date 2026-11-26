@@ -77,3 +77,8 @@ O schema usa `@@unique` e `@@index` nas combinações mais consultadas
 `churches(province, city)`, `analytics_events(eventName, createdAt)`) e
 `onDelete: Cascade`/`SetNull` explícitos para manter integridade
 referencial sem deixar registos órfãos silenciosos.
+
+## Biblioteca de Estudos (2026-11-24)
+
+Tabelas `library_collections`, `library_studies`, `library_units`, `library_readings` e
+`library_reading_progress`. Ver `docs/BIBLIOTECA_ESTUDOS.md`.

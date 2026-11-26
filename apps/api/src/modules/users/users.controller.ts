@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { UsersService } from './users.service';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -24,8 +24,8 @@ export class UsersController {
   }
 
   @Patch('perfil/senha')
-  changePassword(@CurrentUser() user: { id: string }, @Body() dto: ChangePasswordDto) {
-    return this.usersService.changePassword(user.id, dto);
+  changePassword(@CurrentUser() user: { id: string; sessionId?: string }, @Body() dto: ChangePasswordDto) {
+    return this.usersService.changePassword(user.id, dto, user.sessionId);
   }
 
   @Roles(UserRole.MODERADOR, UserRole.ADMINISTRADOR, UserRole.SUPER_ADMINISTRADOR)
@@ -52,7 +52,20 @@ export class UsersController {
 
   @Roles(UserRole.ADMINISTRADOR, UserRole.SUPER_ADMINISTRADOR)
   @Patch(':id/desativar')
-  deactivate(@Param('id') id: string) {
-    return this.usersService.deactivate(id);
+  deactivate(@Param('id') id: string, @CurrentUser() eu: { id: string }) {
+    return this.usersService.deactivate(id, eu.id);
+  }
+
+  @Roles(UserRole.ADMINISTRADOR, UserRole.SUPER_ADMINISTRADOR)
+  @Patch(':id/reativar')
+  reactivate(@Param('id') id: string) {
+    return this.usersService.reactivate(id);
+  }
+
+  @Roles(UserRole.ADMINISTRADOR, UserRole.SUPER_ADMINISTRADOR)
+  @Post(':id/terminar-sessoes')
+  @HttpCode(200)
+  terminarSessoes(@Param('id') id: string, @CurrentUser() eu: { id: string }) {
+    return this.usersService.terminarSessoes(id, eu.id);
   }
 }

@@ -92,6 +92,8 @@ model User {
   preferredTheme    String    @default("light") // light | dark
   emailVerifiedAt   DateTime?
   isActive          Boolean   @default(true)
+  // false nas contas criadas por Microsoft/Google, sem palavra-passe própria.
+  hasPassword       Boolean   @default(true)
   lastLoginAt       DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
@@ -111,6 +113,12 @@ model User {
   submittedChurch     Church[]       @relation("ChurchSubmittedBy")
   readingHistory       ReadingHistory[]
   refreshTokens         RefreshToken[]
+  libraryProgress      LibraryReadingProgress[]
+  libraryMarks         LibraryReadingMark[]
+  sessions             UserSession[]
+  identities           UserIdentity[]
+  libraryRevisions     LibraryRevision[] @relation("RevisionAuthor")
+  libraryDecisions     LibraryRevision[] @relation("RevisionDecider")
 
   @@index([role])
   @@map("users")
@@ -136,17 +144,83 @@ model UserPermission {
   @@map("user_permissions")
 }
 
+// Refresh tokens opacos (só se guarda o hash SHA-256). Cada renovação gasta o
+// token (usedAt) e emite outro na mesma sessão. Reutilizar um token gasto fora
+// da margem de concorrência revoga a sessão inteira (indício de roubo).
 model RefreshToken {
-  id        String   @id @default(uuid())
+  id        String       @id @default(uuid())
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  tokenHash String
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionId String?
+  session   UserSession? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  tokenHash String       @unique
   expiresAt DateTime
-  revoked   Boolean  @default(false)
-  createdAt DateTime @default(now())
+  usedAt    DateTime?
+  revoked   Boolean      @default(false)
+  createdAt DateTime     @default(now())
 
   @@index([userId])
+  @@index([sessionId])
   @@map("refresh_tokens")
+}
+
+// Uma sessão por dispositivo/navegador. Os access tokens levam o id da sessão
+// (sid) e são recusados logo que a sessão é revogada.
+model UserSession {
+  id            String    @id @default(uuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider      String    @default("password") // password | microsoft | google
+  userAgent     String?
+  ipAddress     String?
+  createdAt     DateTime  @default(now())
+  lastUsedAt    DateTime  @default(now())
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  revokedReason String?   // logout | logout_todas | dispositivo | conta_desactivada | senha_alterada | reutilizacao | admin
+
+  refreshTokens RefreshToken[]
+
+  @@index([userId, revokedAt])
+  @@map("user_sessions")
+}
+
+// Contas externas (Microsoft, Google) associadas a um utilizador.
+model UserIdentity {
+  id          String    @id @default(uuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider    String    // microsoft | google
+  subject     String    // identificador estável no fornecedor (Microsoft: tid:oid; Google: sub)
+  tenantId    String?
+  email       String?
+  createdAt   DateTime  @default(now())
+  lastLoginAt DateTime?
+
+  @@unique([provider, subject])
+  @@index([userId])
+  @@map("user_identities")
+}
+
+// Estado temporário de um início de sessão externo (state, nonce, PKCE) e do
+// código de troca de uso único entregue ao site. Expira em minutos.
+model AuthFlow {
+  id               String    @id @default(uuid())
+  stateHash        String    @unique
+  provider         String
+  mode             String    // entrar | associar
+  userId           String?   // utilizador autenticado, no modo associar
+  codeVerifier     String
+  nonce            String
+  redirectTo       String?
+  createdAt        DateTime  @default(now())
+  expiresAt        DateTime
+  exchangeCodeHash String?   @unique
+  resultUserId     String?
+  consumedAt       DateTime?
+
+  @@index([expiresAt])
+  @@map("auth_flows")
 }
 
 // ---------- Bíblia ----------
@@ -589,4 +663,200 @@ model AnalyticsEvent {
 
   @@index([eventName, createdAt])
   @@map("analytics_events")
+}
+
+// ---------- Biblioteca de Estudos (séries, lições e leituras diárias) ----------
+// Hierarquia genérica, igual para qualquer estudo:
+//   Colecção -> Estudo ou edição -> Unidade -> Leitura
+// Ex.: Escola Sabatina -> 4.º trimestre de 2026 -> Lição 9 -> Domingo
+//      Estudos Bíblicos -> Apocalipse -> Lição 6 -> Leitura 1
+// Novos estudos criam-se na administração, sem tabelas nem código novos. Datas,
+// trimestre e número de leituras são opcionais; a ordem é sempre o campo `order`.
+// Visibilidade pública em cascata: uma leitura só é servida se ela, a unidade, o
+// estudo e a colecção estiverem todos PUBLICADO.
+
+model LibraryCollection {
+  id            String        @id @default(uuid())
+  slug          String        @unique
+  title         String
+  description   String?
+  coverImageUrl String?
+  order         Int           @default(0)
+  version       Int           @default(1) // bloqueio optimista: muda a cada alteração aplicada
+  status        ContentStatus @default(RASCUNHO)
+  publishedAt   DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  studies LibraryStudy[]
+
+  @@index([status, order])
+  @@map("library_collections")
+}
+
+model LibraryStudy {
+  id            String            @id @default(uuid())
+  collectionId  String
+  collection    LibraryCollection @relation(fields: [collectionId], references: [id], onDelete: Restrict)
+  slug          String            @unique
+  title         String
+  subtitle      String?
+  description   String?
+  coverImageUrl String?
+  coverImageAlt String?
+  // Como a unidade e a leitura aparecem ao público: "Lição", "Semana",
+  // "Capítulo", "Tema"... / "Dia", "Leitura"...
+  unitLabel     String            @default("Lição")
+  readingLabel  String            @default("Leitura")
+  year          Int?
+  quarter       Int?              // 1 a 4, só para edições trimestrais
+  startsOn      DateTime?         @db.Date
+  endsOn        DateTime?         @db.Date
+  credits       String?           // autoria, fontes e direitos, em texto simples
+  order         Int               @default(0)
+  version       Int           @default(1) // bloqueio optimista: muda a cada alteração aplicada
+  status        ContentStatus     @default(RASCUNHO)
+  publishedAt   DateTime?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  units    LibraryUnit[]
+  progress LibraryReadingProgress[]
+
+  @@index([collectionId, status, order])
+  @@map("library_studies")
+}
+
+model LibraryUnit {
+  id                   String        @id @default(uuid())
+  studyId              String
+  study                LibraryStudy  @relation(fields: [studyId], references: [id], onDelete: Cascade)
+  slug                 String
+  number               Int?          // número mostrado ("Lição 9"); opcional
+  title                String
+  summary              String?
+  coverImageUrl        String?
+  coverImageAlt        String?
+  memoryVerseText      String?
+  memoryVerseReference String?
+  startsOn             DateTime?     @db.Date
+  endsOn               DateTime?     @db.Date
+  order                Int           @default(0)
+  version       Int           @default(1) // bloqueio optimista: muda a cada alteração aplicada
+  status               ContentStatus @default(RASCUNHO)
+  publishedAt          DateTime?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  readings LibraryReading[]
+
+  @@unique([studyId, slug])
+  @@index([studyId, status, order])
+  @@map("library_units")
+}
+
+model LibraryReading {
+  id                   String        @id @default(uuid())
+  unitId               String
+  unit                 LibraryUnit   @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  slug                 String
+  label                String?       // ex.: "Sábado à tarde", "Domingo", "Leitura 1"
+  title                String
+  date                 DateTime?     @db.Date
+  coverImageUrl        String?
+  coverImageAlt        String?
+  memoryVerseText      String?
+  memoryVerseReference String?
+  references           String[]      // ex.: ["Lucas 19:41-44", "Mateus 23:37"]
+  // Conteúdo em blocos estruturados (parágrafo, pergunta, citação, texto
+  // bíblico, destaque, lista, imagem), independente do tamanho do ecrã.
+  content              Json          @default("[]")
+  order                Int           @default(0)
+  version       Int           @default(1) // bloqueio optimista: muda a cada alteração aplicada
+  status               ContentStatus @default(RASCUNHO)
+  publishedAt          DateTime?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  progress LibraryReadingProgress[]
+  marks    LibraryReadingMark[]
+
+  @@unique([unitId, slug])
+  @@index([unitId, status, order])
+  @@index([date])
+  @@map("library_readings")
+}
+
+// Última leitura aberta por utilizador em cada estudo, para "Continuar a ler".
+model LibraryReadingProgress {
+  id                  String         @id @default(uuid())
+  userId              String
+  user                User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  studyId             String
+  study               LibraryStudy   @relation(fields: [studyId], references: [id], onDelete: Cascade)
+  readingId           String
+  reading             LibraryReading @relation(fields: [readingId], references: [id], onDelete: Cascade)
+  // Obsoleto desde 2026-11-25: o estado "lida" vive em library_reading_marks.
+  // Mantido (só leitura) para não apagar dados; copiado na migração.
+  completedReadingIds String[]       @default([])
+  lastOpenedAt        DateTime       @default(now())
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  @@unique([userId, studyId])
+  @@index([userId, updatedAt])
+  @@map("library_reading_progress")
+}
+
+// Estado "lida" de cada leitura, por utilizador. Uma linha por leitura: dois
+// dispositivos a marcar leituras diferentes nunca se sobrepõem. Na mesma
+// leitura ganha a alteração com changedAt mais recente (hora do dispositivo,
+// limitada à hora do servidor).
+model LibraryReadingMark {
+  userId    String
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  readingId String
+  reading   LibraryReading @relation(fields: [readingId], references: [id], onDelete: Cascade)
+  completed Boolean
+  changedAt DateTime
+  updatedAt DateTime       @updatedAt
+
+  @@id([userId, readingId])
+  @@map("library_reading_marks")
+}
+
+enum LibraryRevisionStatus {
+  PENDENTE
+  APROVADA
+  REJEITADA
+  DESACTUALIZADA // outra proposta sobre a mesma versão foi aprovada primeiro
+  RETIRADA       // retirada pelo autor
+}
+
+// Proposta de alteração a conteúdo publicado da biblioteca. A versão pública só
+// muda quando um moderador aprova. kind "campos": changes = campos novos,
+// previous = valores na versão de base. kind "ordem": entityId = nível acima
+// (ou "raiz"), changes.ids = nova ordem, previous.ids = ordem de base.
+model LibraryRevision {
+  id           String                @id @default(uuid())
+  entityType   String                // colecoes | estudos | unidades | leituras
+  entityId     String
+  kind         String                @default("campos") // campos | ordem
+  baseVersion  Int
+  changes      Json
+  previous     Json
+  status       LibraryRevisionStatus @default(PENDENTE)
+  authorId     String
+  author       User                  @relation("RevisionAuthor", fields: [authorId], references: [id])
+  decidedById  String?
+  decidedBy    User?                 @relation("RevisionDecider", fields: [decidedById], references: [id])
+  decidedAt    DateTime?
+  reason       String?
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+
+  @@index([entityType, entityId, status])
+  @@index([authorId, status])
+  @@index([status, createdAt])
+  @@map("library_revisions")
 }

@@ -21,3 +21,19 @@ body {
 ::selection {
   @apply bg-gold-400/40;
 }
+
+/* O cabeçalho do site é fixo (sticky): ao saltar para uma âncora ou mover o foco
+   com o teclado, o elemento não deve ficar escondido por baixo dele. */
+html {
+  scroll-padding-top: 5rem;
+}
+/* Leitor diário no telemóvel: reserva também o espaço da barra inferior fixa. */
+@media (max-width: 639px) {
+  html:has(.leitor-diario) {
+    scroll-padding-bottom: 4.5rem;
+  }
+}
+/* No painel administrativo o cabeçalho público não flutua sobre os formulários. */
+body:has(.painel-admin) .cabecalho-site {
+  position: static;
+}

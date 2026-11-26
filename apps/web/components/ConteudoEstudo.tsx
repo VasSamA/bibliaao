@@ -50,7 +50,7 @@ function lerBlocos(corpo: string): Bloco[] {
   return blocos;
 }
 
-function inline(texto: string): ReactNode[] {
+export function inline(texto: string): ReactNode[] {
   return texto.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g).map((parte, i) => {
     if (parte.startsWith('**') && parte.endsWith('**') && parte.length > 4) {
       return <strong key={i}>{parte.slice(2, -2)}</strong>;

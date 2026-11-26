@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { SERIES, dataReal, formatoDe, getEstudosPublicados, serieDe, type Estudo } from '@/lib/estudos';
+import { getBiblioteca } from '@/lib/biblioteca';
 
 export const metadata = {
   title: 'Estudos e Reflexões - Biblia.ao',
@@ -44,7 +45,8 @@ export default async function EstudosPage({ searchParams }: { searchParams: { se
   const tema = searchParams.tema?.trim() || undefined;
   const filtrado = Boolean(serieAtiva || tema);
 
-  const todos = await getEstudosPublicados();
+  const [todos, biblioteca] = await Promise.all([getEstudosPublicados(), getBiblioteca()]);
+  const temBiblioteca = (biblioteca.dados?.totalEstudos ?? 0) > 0;
   const lista = filtrado ? await getEstudosPublicados({ category: tema, serie: serieAtiva }) : todos;
 
   const temas = Array.from(new Set(todos.estudos.map((e) => e.category).filter((c): c is string => Boolean(c))));
@@ -74,6 +76,26 @@ export default async function EstudosPage({ searchParams }: { searchParams: { se
           ))}
         </div>
       </div>
+
+      {temBiblioteca && (
+        <Link
+          href="/estudos/biblioteca"
+          className="group mb-10 flex items-center justify-between gap-4 rounded-xl border border-sacred-100 px-6 py-5 hover:border-gold-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-500 dark:border-sacred-700"
+        >
+          <span>
+            <span className="block text-[11px] font-bold uppercase tracking-[0.18em] text-gold-700 dark:text-gold-400">
+              Biblioteca de estudos
+            </span>
+            <span className="mt-1 block font-serif text-2xl font-semibold text-sacred-900 group-hover:text-gold-600 dark:text-parchment-50">
+              Lições, séries e leituras diárias
+            </span>
+            <span className="mt-1 block text-sm text-sacred-600 dark:text-parchment-200">
+              Escolha um estudo e leia um dia de cada vez.
+            </span>
+          </span>
+          <span aria-hidden="true" className="text-2xl text-gold-600">→</span>
+        </Link>
+      )}
 
       {seriesComConteudo.map(([slug, serie]) => (
         <section

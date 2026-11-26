@@ -1,6 +1,6 @@
 # Biblia.ao — Handoff para Claude Code
 
-Última atualização: 2026-08-14
+Última atualização: 2026-11-04 (ver "ESTADO ATUAL": base de dados parada)
 
 Este ficheiro existe para retomar o trabalho de deploy/infra sem perder o contexto
 acumulado numa longa sessão de debugging no Cowork. Lê isto primeiro.
@@ -29,6 +29,41 @@ no mundo lusófono. Ver `README.md` e `docs/ARQUITETURA.md` para a visão comple
   ```
   az containerapp secret list --name biblia-production-api --resource-group rg-bibliaao --show-values
   ```
+
+## ESTADO ATUAL (2026-11-04): base de dados PARADA por decisão de custo
+
+**Não é uma avaria.** O utilizador parou o PostgreSQL por causa do consumo na Azure
+(considerado elevado para a fase atual do projeto). Este ponto não estava registado
+em lado nenhum da pasta; a data exata da paragem também não ficou registada (o log
+de atividade da Azure não devolveu eventos).
+
+- **Verificado em leitura em 2026-11-04**: `biblia-production-pg` está em estado
+  `Stopped` (Standard_D2ds_v4, GeneralPurpose, PostgreSQL 16, 32 GB, backups de 7 dias).
+- **Consequência**: a API não consegue servir dados. A URL pública da API responde
+  "Azure Container App - Unavailable" em todas as rotas. O site (web) continua no ar
+  mas mostra estados vazios/erro (p. ex. `/estudos`: "Não foi possível carregar os
+  conteúdos"). Não é um bug do web nem da API: não tentar "corrigir" isto.
+- **Atenção ao reinício automático**: a Azure volta a iniciar sozinha um servidor
+  flexível parado ao fim de, no máximo, 7 dias, retomando a faturação. Confirmar o
+  estado (`az postgres flexible-server show -n biblia-production-pg -g rg-bibliaao
+  --subscription 5d8922fe-da9f-42d5-a0c0-cd9471559dd7 --query state`) e voltar a parar
+  se continuar a ser a intenção.
+- **Retomar**: `az postgres flexible-server start` (mesmos parâmetros). Parar de novo:
+  `az postgres flexible-server stop`.
+- **Também observado, causa NÃO confirmada** (a paragem da BD não explica isto): o
+  Container App `biblia-production-api` está com `ingress: null` e `minReplicas: 0`,
+  enquanto `infra/azure/resources.bicep` define ingress externo na porta 4000 e
+  `minReplicas: 1` em produção. A última revisão (`biblia-production-api--0000012`) é
+  de 2026-10-29, com 0% de tráfego. Pode fazer parte do mesmo corte de custos, mas
+  **perguntar ao utilizador antes de reativar o ingress** (expõe a API à internet).
+- **Deploy da API pendente (não aplicado)**: imagem construída a 2026-11-04 (ACR run
+  `cbe`, `sha256:194767992186ab665dac474895b4a5df2587019b22c20a079fa9a3efb709f69c`),
+  com a correção de segurança de `GET /estudos/:slug` (deixa de devolver rascunhos)
+  e o filtro `?tag=`. Imagem em uso, para retrocesso:
+  `sha256:710e0acdfeb9a3f4de1d3d0444fd62a9107007a4d6e559f0dc91527d78413f97`.
+  Ordem sugerida ao retomar: iniciar a BD, decidir o ingress, `az containerapp update
+  --image ...@sha256:19476799...`, e verificar `/estudos`, `/pesquisa` e que um
+  rascunho devolve 404. Até lá, não criar rascunhos reais em produção.
 
 ## Credenciais de admin
 
@@ -467,6 +502,54 @@ pagina por `?page=`, a UI ainda não); o botão de menu da Navbar (`< lg`) **nã
 tem ação** (pré-existente), por isso em telemóvel a navegação chega-se por
 rodapé e home; o contraste dos pequenos rótulos `gold-600` na home é ~3.6:1
 (abaixo de AA), tal como no desenho aprovado.
+
+## Biblioteca de Estudos e Leitor Diário (2026-11-24)
+
+**Estado: implementado e testado localmente; NÃO aplicado à base de produção nem publicado.**
+Detalhes em `docs/BIBLIOTECA_ESTUDOS.md`.
+
+- Novo módulo `apps/api/src/modules/library` (público, progresso, administração com os
+  mesmos perfis dos estudos e `AuditLogInterceptor`).
+- 5 tabelas novas `library_*` no `schema.prisma`. SQL só aditivo para revisão em
+  `apps/api/prisma/sql/20261124_biblioteca_estudos.sql` (+ `.down.sql`), com instruções em
+  `apps/api/prisma/sql/README.md`. **Aplicar à base (Neon) antes de publicar a nova API**,
+  senão as rotas `/biblioteca` dão 500 (o resto da API não é afectado).
+- Web: `/estudos/biblioteca/...` (biblioteca, estudo, unidade, leitor diário com scroll no
+  dia) e `/admin/biblioteca/...` (criar, editar, ordenar, publicar/despublicar, editor de
+  blocos, importar de texto, gerar semana sábado a sexta). Atalho na página `/estudos`
+  só aparece quando há estudos publicados na biblioteca.
+- Ordem sugerida: rever e aplicar o SQL num branch do Neon, correr
+  `infra/verificacao/testar-biblioteca.mjs` contra uma API ligada a esse branch, aplicar em
+  produção, publicar API e web. Não correr `infra/demo/biblioteca-demo.mjs` em produção.
+- Revisão de 2026-11-24 (noite): cabeçalho público estático no `/admin`, capas sem corte,
+  espaço para cabeçalho/barra inferior no leitor (`scroll-padding`), renovação automática do
+  token no cliente da API (afecta todo o site, de forma benigna), "lida" sincronizada entre
+  dispositivos. Testes: 14 (API), 8 (datas de Luanda) e 28 no navegador, todos a passar.
+- Limitações: carregar imagens depende do armazenamento estar configurado na API
+  (pendência 6); sem isso cola-se um endereço https. O painel `/admin` continua sem
+  protecção no frontend (a API recusa quem não tem perfil) e não é adaptado a telemóvel.
+
+## Sessões, Microsoft/Google, propostas e progresso concorrente (2026-11-25)
+
+**Estado: implementado e testado localmente; NÃO aplicado nem publicado.** Detalhes em
+`docs/AUTENTICACAO.md` e `docs/BIBLIOTECA_ESTUDOS.md`.
+
+- **Falha corrigida**: `POST /auth/refresh` emitia tokens a contas desactivadas e não havia forma de
+  revogar sessões. Agora: sessões na base, refresh tokens opacos com rotação e detecção de
+  reutilização, validação da sessão em cada pedido, logout, sessões por dispositivo, revogação ao
+  desactivar a conta e ao mudar a palavra-passe. O perfil (role) vem da base em cada pedido.
+- **Deploy**: aplicar `apps/api/prisma/sql/20261125_sessoes_sso_propostas.sql` (depois da de 24/11)
+  **antes** de publicar a API. Todos os utilizadores terão de entrar uma vez de novo.
+- Nova dependência da API: `jose` (validação dos id_tokens).
+- Microsoft/Google: código pronto, testado com fornecedor OIDC simulado
+  (`infra/verificacao/oidc-simulado.mjs`). **Falta**: registar as aplicações (Entra ID, Google Cloud),
+  configurar as variáveis e segredos (secção 2 de `docs/AUTENTICACAO.md`) e validar com contas reais.
+- **Admin master**: `vass_ama@hotmail.com` é sempre SUPER_ADMINISTRADOR, endereço reservado e conta
+  protegida. Depois de aplicar a migração e publicar a API, correr uma vez `npm run admin:garantir`
+  (em `apps/api`, com `DATABASE_URL` do Neon) para criar/confirmar a conta (`docs/AUTENTICACAO.md` 1.1).
+- Biblioteca: editar conteúdo publicado cria propostas; moderador aprova em `/admin/biblioteca/propostas`.
+- Testes: `testar-sessoes-sso.mjs` (31), `testar-propostas-progresso.mjs` (20), `testar-biblioteca.mjs` (14),
+  `testar-datas-luanda.mjs` (8), mais 60 verificações no navegador (ver `infra/verificacao/navegador/`).
 
 ## Pendências (por ordem de prioridade sugerida)
 
