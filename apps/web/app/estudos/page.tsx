@@ -155,19 +155,19 @@ export default async function EstudosPage({ searchParams }: { searchParams: { se
 
       {lista.erro ? (
         <p role="status" className="rounded-xl border border-dashed border-sacred-200 p-8 text-center text-sacred-500 dark:border-sacred-700 dark:text-parchment-200">
-          Não foi possível carregar os conteúdos neste momento. Tente novamente dentro de instantes.
+          Não foi possível carregar os artigos neste momento. Tente novamente dentro de instantes.
         </p>
       ) : lista.estudos.length === 0 ? (
         <p className="rounded-xl border border-dashed border-sacred-200 p-8 text-center text-sacred-500 dark:border-sacred-700 dark:text-parchment-200">
           {filtrado ? (
             <>
-              Não há conteúdos publicados para este filtro.{' '}
+              Não há artigos publicados para este filtro.{' '}
               <Link href="/estudos" className="font-semibold underline">
                 Ver todos
               </Link>
             </>
           ) : (
-            'Ainda não há conteúdos publicados. Volte em breve.'
+            'Ainda não há artigos publicados. Volte em breve.'
           )}
         </p>
       ) : (

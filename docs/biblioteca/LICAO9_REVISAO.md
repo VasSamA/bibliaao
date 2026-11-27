@@ -1,6 +1,8 @@
 # Lição 9 «Testando os profetas»: preparação para revisão
 
-Fonte: `licao9.pdf` (14 páginas). Estado pretendido em produção: **tudo em RASCUNHO**.
+Fonte: `licao9.pdf` (14 páginas).
+
+**Estado em produção: PUBLICADA a 27/11/2026** (colecção, estudo, Lição 9 e as 7 leituras), por decisão do responsável, que confirmou a autorização e aceitou publicar os pontos incompletos assinalados na secção 4. Os materiais complementares continuam fora da base (secção 3).
 
 O PDF não vai para o repositório. Ficheiros gerados:
 - `infra/biblioteca/licao9/licao9.json`: os dados a importar.
@@ -109,7 +111,7 @@ Não afecta as sete leituras já importadas.
 | 1 | Quarta-feira, título (p. 5) | «A Frutos positivos». O «A» está mesmo impresso no PDF, não é só da extracção | «Frutos positivos» | Já com a proposta, que é o título do seu pedido. Confirmar |
 | 2 | Sexta-feira, 1.º parágrafo (p. 7) | «AA aceitação». A letra capitular está duplicada no próprio PDF | «A aceitação» | **Corrigido** (aprovado a 27/11/2026; ver «Correcções aplicadas») |
 | 3 | Quarta-feira, pergunta final (p. 5) | O texto extraído intercala «22 de setembro», que **não aparece** na página. É texto escondido no ficheiro | Ignorar | Pergunta reconstruída a partir do que é visível na página. Único bloco não recortado automaticamente. Confirmar |
-| 4 | Quarta-feira, último parágrafo (p. 5) | Termina em «…os profetas de Deus», sem verbo nem ponto final, já no PDF | Obter o texto completo de outra fonte, ou terminar com «[…]» | **Assinalado.** Mantido como está, sem reconstrução |
+| 4 | Quarta-feira, último parágrafo (p. 5) | Termina em «…os profetas de Deus», sem verbo nem ponto final, já no PDF | Obter o texto completo de outra fonte, ou terminar com «[…]» | **Assinalado.** Mantido como está, sem reconstrução. Publicado assim a 27/11. Verificação de 27/11: o original inglês (*Adult Bible Study Guide*, Conferência Geral, via ssnet.org) confirma que a frase continua: os profetas de Deus mostraram sempre amor genuíno por Ele e pelo Seu povo. Falta o texto oficial em português (CPB) para corrigir. Não se usa tradução própria |
 | 5 | Sábado (p. 1) | O texto extraído tem «765259» entre parágrafos, invisível na página | Ignorar | Retirado |
 | 6 | Comentários, p. 11 | «(ver Michael Campbell, “». A referência está cortada no PDF | Obter a referência completa, ou retirar o parêntese | **Assinalado.** Mantido como está, sem inventar o título |
 | 7 | Comentários, p. 12 | «Para Estudo Adicional: Para uma discussão sobre como os quatro testes bíblicos básicos são aplicados a Ellen G. White.» Falta a obra indicada | Obter a referência, ou retirar a frase | **Assinalado.** Mantido como está |
