@@ -128,3 +128,4 @@ Nota: o workflow do commit anterior pode ser uma versão antiga deste ficheiro (
 | Data | API | Site | Notas |
 |---|---|---|---|
 | 26/27-11-2026 | `fa21967` (revisão `0000005`) | `fa21967` | Biblioteca, sessões, propostas. Migrações aplicadas à mão em 26/11. Primeira tentativa (revisão `0000003`) falhou porque a imagem ainda não tinha sido construída; foi reposta `df67684`. Todas as sessões anteriores terminaram (tokens sem `sid`). Publicado à mão, antes desta versão do workflow |
+| 27-11-2026 | `71fc6c5` | `71fc6c5` | Primeiro deploy pelo workflow novo (run 45999288278), alvo `tudo`: base igual ao schema, API e site verificados automaticamente. Sem migrações e sem impacto nas sessões. Antes: 1.ª tentativa (`b54d609`) parou no login OIDC (AADSTS700213, credencial só para `main`); corrigido com o ambiente `producao` |
