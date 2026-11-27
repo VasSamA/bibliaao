@@ -170,8 +170,11 @@ async function main() {
     console.log(`Estudo: ${final.title} [${final.status}]  ->  /admin/biblioteca/estudos/${final.id}`);
     console.log(`Unidade: ${u.number ?? ''} ${u.title} [${u.status}]`);
     for (const r of u.readings) console.log(`  ${String(r.date ?? '').slice(0, 10).padEnd(10)} ${(r.label ?? '').padEnd(14)} ${r.title} [${r.status}]`);
-    const publicados = [final.status, u.status, ...u.readings.map((r) => r.status)].filter((s) => s === 'PUBLICADO');
-    if (publicados.length) console.log(`Atenção: ${publicados.length} elemento(s) já estavam publicados antes desta importação.`);
+    if (final.status === 'PUBLICADO') {
+      console.log('Nota: o estudo já estava publicado. A unidade e as leituras novas ficam em RASCUNHO e não aparecem ao público até serem publicadas.');
+    }
+    const publicadas = [u.status, ...u.readings.map((r) => r.status)].filter((s) => s === 'PUBLICADO').length;
+    if (publicadas) console.log(`Atenção: ${publicadas} elemento(s) desta unidade já estavam publicados antes desta importação (não foram alterados).`);
   } finally {
     await pedido('POST', '/auth/logout', { refreshToken: refresh }).catch(() => {});
   }
