@@ -19,6 +19,16 @@ Religioso), site em Azure Static Web Apps (plano Free), base no Neon.
 - O passo 4 só corre se nenhum passo anterior falhou.
 - A primeira execução com este workflow tem de ser `tudo` ou `api`, porque o passo 4 exige o endpoint `/saude`, que só existe a partir desta versão da API.
 
+### Acesso ao Azure (login OIDC)
+
+- O passo 3 corre no ambiente GitHub `producao` (Settings > Environments).
+- A App Registration do GitHub (`86e831fd-9cd7-4466-9855-850db07cc12f`, Contributor em
+  `rg-bibliaao`) tem uma credencial federada com o subject `repo:VasSamA/bibliaao:environment:producao`.
+  O login funciona assim a partir de qualquer branch.
+- Sem ela, o login falha com `AADSTS700213` (aconteceu em 27/11, a partir de um branch).
+- As regras do ambiente (aprovação antes do deploy, branches permitidos) controlam quem
+  pode publicar.
+
 ## 2. Migrações da base de dados
 
 O projecto não usa `prisma migrate`. As migrações são SQL revisto em `apps/api/prisma/sql`, aplicado à mão e **antes** do deploy. O workflow só verifica. Nunca aplica.

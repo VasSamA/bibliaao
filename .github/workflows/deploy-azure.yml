@@ -22,6 +22,7 @@ name: Deploy Azure - Biblia.ao
 #   web        - 4 (recusa publicar se a API em produção não for compatível)
 #   imagem-api - só 1 (não muda nada em produção)
 #
+# Ambiente GitHub "producao": obrigatório para o passo 3 (login OIDC no Azure).
 # Secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AZURE_RESOURCE_GROUP,
 #   AZURE_CONTAINER_APP_NAME, AZURE_STATIC_WEB_APPS_API_TOKEN, DATABASE_URL, DIRECT_URL, API_URL
 # Variáveis: API_PUBLIC_URL (URL da API com /api/v1)
@@ -102,6 +103,10 @@ jobs:
     needs: [build-api, verificar-base]
     if: github.event_name == 'push' || inputs.alvo == 'tudo' || inputs.alvo == 'api'
     runs-on: ubuntu-latest
+    # O login OIDC no Azure é aceite para o ambiente "producao" (credencial federada
+    # repo:VasSamA/bibliaao:environment:producao), seja qual for o branch.
+    # Regras de protecção (aprovação, branches permitidos): Settings > Environments.
+    environment: producao
     env:
       APP: ${{ secrets.AZURE_CONTAINER_APP_NAME }}
       RG: ${{ secrets.AZURE_RESOURCE_GROUP }}
