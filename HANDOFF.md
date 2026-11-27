@@ -551,6 +551,21 @@ Detalhes em `docs/BIBLIOTECA_ESTUDOS.md`.
 - Testes: `testar-sessoes-sso.mjs` (31), `testar-propostas-progresso.mjs` (20), `testar-biblioteca.mjs` (14),
   `testar-datas-luanda.mjs` (8), mais 60 verificações no navegador (ver `infra/verificacao/navegador/`).
 
+## Publicação de 26/27-11-2026 e novo workflow de deploy
+
+- Em produção: API `fa21967` (revisão `biblia-production-api--0000005`, imagem fixa no sha,
+  já não em `:latest`) e site `fa21967`. Imagem anterior: `df67684` (para recuperação).
+- Feito à mão porque o workflow antigo tinha falhas: `imagem-api` não actualizava a Container
+  App; em `tudo` a API mudava antes das "migrações" (que eram um `prisma migrate deploy`
+  sem efeito, porque não existe `prisma/migrations`) e o site publicava em paralelo com a API.
+- Incidente: a revisão `0000003` falhou porque a imagem ainda não existia no GHCR; foi
+  reposta `df67684` (revisão `0000004`) e repetido depois do build.
+- Novo workflow (`.github/workflows/deploy-azure.yml`) e scripts em `infra/deploy/`:
+  build -> verificar base -> API com espera pela revisão, `/saude` e recuperação automática
+  -> site com verificação de compatibilidade e das páginas. Endpoint novo `GET /api/v1/saude`.
+  Procedimento completo, migrações e recuperação: `docs/PUBLICACAO.md`.
+- A cópia antiga em `infra/github/workflows/` foi removida (o GitHub só usa `.github/`).
+
 ## Pendências (por ordem de prioridade sugerida)
 
 1. ~~Confirmar conclusão da importação bíblica~~ — **FEITO (2026-07-11)**: versão

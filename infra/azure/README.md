@@ -19,7 +19,8 @@
 
 **Atenção:** voltar a correr o Bicep repõe a configuração da Container App e apaga as
 variáveis copiadas pelo `copiar-config-api.ps1`. Para publicar uma nova versão da API,
-usar o workflow `deploy-azure.yml`, que só troca a imagem.
+usar o workflow `deploy-azure.yml`, que só troca a imagem (procedimento, migrações e
+recuperação em `docs/PUBLICACAO.md`).
 
 ---
 

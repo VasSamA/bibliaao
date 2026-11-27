@@ -24,6 +24,7 @@ import { AuditLogsModule } from './modules/audit-logs/audit-logs.module';
 import { SearchModule } from './modules/search/search.module';
 import { StorageModule } from './modules/storage/storage.module';
 import { LibraryModule } from './modules/library/library.module';
+import { HealthModule } from './modules/health/health.module';
 
 @Module({
   imports: [
@@ -55,6 +56,7 @@ import { LibraryModule } from './modules/library/library.module';
     SearchModule,
     StorageModule,
     LibraryModule,
+    HealthModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

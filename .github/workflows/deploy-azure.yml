@@ -1,25 +1,30 @@
 name: Deploy Azure - Biblia.ao
 
-# Publica a API (imagem no GitHub Container Registry + Azure Container Apps)
-# e o frontend (Azure Static Web Apps, plano Free). Subscrição: Religioso.
-# Base de dados: Neon. Ver infra/azure/README.md.
+# Publica a API (imagem no GHCR + Azure Container Apps) e o site (Azure Static Web
+# Apps, plano Free). Subscrição: Religioso. Base de dados: Neon.
+# Sequência, validações e recuperação: docs/PUBLICACAO.md.
 #
-# Secrets do repositório (Settings > Secrets and variables > Actions):
-#   AZURE_CLIENT_ID, AZURE_TENANT_ID   - App Registration com credencial OIDC
-#   AZURE_SUBSCRIPTION_ID              - subscrição Religioso
-#   AZURE_RESOURCE_GROUP               - rg-bibliaao
-#   AZURE_CONTAINER_APP_NAME           - biblia-production-api
-#   AZURE_STATIC_WEB_APPS_API_TOKEN    - token de deployment da Static Web App
-#   DATABASE_URL                       - Neon, connection string COM pooling
-#   DIRECT_URL                         - Neon, connection string directa
-#   API_URL                            - URL da API com /api/v1 (usado pelo Next.js no servidor)
-# Variáveis do repositório (separador "Variables"):
-#   API_PUBLIC_URL                     - URL da API com /api/v1 (usado pelo browser)
+# Ordem (alvo "tudo" e push para main), cada passo só corre se o anterior passou:
+#   1. build-api       constrói a imagem e publica-a no GHCR só com a etiqueta :<sha>
+#   2. verificar-base  compara a base (Neon) com prisma/schema.prisma; falha se faltar
+#                      uma migração. NÃO aplica migrações: o SQL é revisto e aplicado
+#                      à mão ANTES do deploy (apps/api/prisma/sql).
+#   3. deploy-api      troca a imagem, espera pela revisão com 100% do tráfego, verifica
+#                      /saude (versão e base) e os endpoints do site. Se falhar, recolhe
+#                      os registos e repõe automaticamente a imagem anterior.
+#                      Só no fim move :latest para esta versão.
+#   4. deploy-web      verifica que a API em produção serve o que o site precisa,
+#                      publica o site e verifica as páginas principais.
 #
 # Execução manual (Actions > Deploy Azure > Run workflow), com "alvo":
-#   tudo       - imagem da API + actualizar a Container App + migrações + site
-#   imagem-api - só constrói e publica a imagem no GHCR (não precisa de Azure)
-#   web        - só publica o site
+#   tudo       - 1 a 4
+#   api        - 1 a 3
+#   web        - 4 (recusa publicar se a API em produção não for compatível)
+#   imagem-api - só 1 (não muda nada em produção)
+#
+# Secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AZURE_RESOURCE_GROUP,
+#   AZURE_CONTAINER_APP_NAME, AZURE_STATIC_WEB_APPS_API_TOKEN, DATABASE_URL, DIRECT_URL, API_URL
+# Variáveis: API_PUBLIC_URL (URL da API com /api/v1)
 
 on:
   push:
@@ -28,12 +33,14 @@ on:
       - 'apps/api/**'
       - 'apps/web/**'
       - 'infra/azure/**'
+      - 'infra/deploy/**'
+      - '.github/workflows/deploy-azure.yml'
   workflow_dispatch:
     inputs:
       alvo:
         description: 'O que publicar'
         type: choice
-        options: [tudo, imagem-api, web]
+        options: [tudo, api, web, imagem-api]
         default: tudo
 
 permissions:
@@ -41,9 +48,14 @@ permissions:
   contents: read
   packages: write
 
+# Nunca dois deploys de produção ao mesmo tempo; o segundo espera pelo primeiro.
+concurrency:
+  group: deploy-producao
+  cancel-in-progress: false
+
 jobs:
   build-api:
-    name: Imagem da API -> GHCR
+    name: 1. Imagem da API -> GHCR
     if: github.event_name == 'push' || inputs.alvo != 'web'
     runs-on: ubuntu-latest
     outputs:
@@ -62,20 +74,38 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Só a etiqueta do commit. :latest só se move depois de a API passar as verificações.
       - name: Build e publicar imagem
         uses: docker/build-push-action@v6
         with:
           context: apps/api
           push: true
-          tags: |
-            ${{ steps.meta.outputs.image }}:${{ github.sha }}
-            ${{ steps.meta.outputs.image }}:latest
+          tags: ${{ steps.meta.outputs.image }}:${{ github.sha }}
+
+  verificar-base:
+    name: 2. Base de dados compatível com o schema
+    if: github.event_name == 'push' || inputs.alvo == 'tudo' || inputs.alvo == 'api'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Comparar a base (Neon) com prisma/schema.prisma
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: bash infra/deploy/verificar-esquema.sh apps/api/prisma/schema.prisma
 
   deploy-api:
-    name: Deploy API -> Azure Container Apps
-    needs: build-api
-    if: github.event_name == 'push' || inputs.alvo == 'tudo'
+    name: 3. API -> Azure Container Apps
+    needs: [build-api, verificar-base]
+    if: github.event_name == 'push' || inputs.alvo == 'tudo' || inputs.alvo == 'api'
     runs-on: ubuntu-latest
+    env:
+      APP: ${{ secrets.AZURE_CONTAINER_APP_NAME }}
+      RG: ${{ secrets.AZURE_RESOURCE_GROUP }}
+      NOVA: ${{ needs.build-api.outputs.image }}:${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
 
@@ -86,32 +116,77 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Actualizar Container App com a nova imagem
+      - name: Registar a versão em produção (para recuperação)
+        id: anterior
         run: |
-          az containerapp update \
-            --name ${{ secrets.AZURE_CONTAINER_APP_NAME }} \
-            --resource-group ${{ secrets.AZURE_RESOURCE_GROUP }} \
-            --image ${{ needs.build-api.outputs.image }}:${{ github.sha }}
+          img=$(az containerapp show -n "$APP" -g "$RG" --query "properties.template.containers[0].image" -o tsv)
+          ver=$(az containerapp show -n "$APP" -g "$RG" --query "properties.template.containers[0].env[?name=='VERSAO_APP'].value | [0]" -o tsv)
+          echo "imagem=$img" >> "$GITHUB_OUTPUT"
+          echo "versao=${ver:-desconhecida}" >> "$GITHUB_OUTPUT"
+          { echo "### API"; echo "- Antes: \`$img\`"; echo "- Nova: \`$NOVA\`"; } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Aplicar migrações Prisma (Neon)
-        working-directory: apps/api
+      - name: Activar a nova imagem
+        run: az containerapp update -n "$APP" -g "$RG" --image "$NOVA" --set-env-vars "VERSAO_APP=${GITHUB_SHA}" -o none
+
+      - name: Esperar pela revisão (100% do tráfego)
+        id: revisao
+        run: bash infra/deploy/esperar-revisao.sh
+
+      - name: Verificar saúde e compatibilidade da API
+        run: bash infra/deploy/verificar-api.sh "https://${{ steps.revisao.outputs.fqdn }}/api/v1" "${GITHUB_SHA}"
+
+      - name: Registos da revisão nova (só em caso de falha)
+        if: failure()
         run: |
-          npm install
-          npx prisma migrate deploy
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          rev="${{ steps.revisao.outputs.revisao }}"
+          [ -n "$rev" ] || rev=$(az containerapp show -n "$APP" -g "$RG" --query properties.latestRevisionName -o tsv)
+          az containerapp logs show -n "$APP" -g "$RG" --revision "$rev" --type console --tail 120 || true
+
+      - name: Recuperação automática (repor a imagem anterior)
+        if: failure() && steps.anterior.outputs.imagem != ''
+        run: |
+          echo "::warning::A repor ${{ steps.anterior.outputs.imagem }}"
+          az containerapp update -n "$APP" -g "$RG" \
+            --image "${{ steps.anterior.outputs.imagem }}" \
+            --set-env-vars "VERSAO_APP=${{ steps.anterior.outputs.versao }}" -o none
+          LIMITE_S=420 bash infra/deploy/esperar-revisao.sh
+          echo "- **Falhou; foi reposta** \`${{ steps.anterior.outputs.imagem }}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Login no GHCR (para mover :latest)
+        if: success()
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # :latest = última versão que passou as verificações (é o valor por omissão do Bicep).
+      # Se este passo falhar, a API nova continua no ar; não dispara a recuperação.
+      - name: Mover :latest para esta versão
+        if: success()
+        continue-on-error: true
+        run: docker buildx imagetools create -t "${{ needs.build-api.outputs.image }}:latest" "$NOVA"
 
   deploy-web:
-    name: Deploy Web -> Azure Static Web Apps
-    if: github.event_name == 'push' || inputs.alvo != 'imagem-api'
+    name: 4. Site -> Azure Static Web Apps
+    needs: [build-api, verificar-base, deploy-api]
+    # Corre se for pedido e nenhum passo anterior tiver falhado (com alvo "web", os
+    # anteriores ficam "skipped").
+    if: >-
+      always() && !cancelled() &&
+      (github.event_name == 'push' || inputs.alvo == 'tudo' || inputs.alvo == 'web') &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: true
 
+      - name: Verificar que a API em produção serve este site
+        run: bash infra/deploy/verificar-api.sh "${{ vars.API_PUBLIC_URL }}"
+
       - name: Deploy para Azure Static Web Apps
+        id: swa
         uses: Azure/static-web-apps-deploy@v1
         with:
           azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
@@ -122,3 +197,6 @@ jobs:
         env:
           API_URL: ${{ secrets.API_URL }}
           NEXT_PUBLIC_API_URL: ${{ vars.API_PUBLIC_URL }}
+
+      - name: Verificar as páginas principais
+        run: bash infra/deploy/verificar-site.sh "${{ steps.swa.outputs.static_web_app_url }}"
