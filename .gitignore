@@ -11,3 +11,6 @@ apps/api/prisma/*.db
 .turbo/
 infra/azure/main.json
 infra/verificacao/verificar-api-erros.csv
+
+# PDFs de origem dos estudos (direitos por confirmar; não vão para o repositório)
+infra/biblioteca/**/*.pdf
